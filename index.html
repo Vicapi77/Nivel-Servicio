@@ -321,6 +321,18 @@ body {
 .modal-kpi .ml { font-size: 0.6rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.4px; margin-top: 3px; }
 .modal-chart-box { height: 260px; position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
 
+/* ── Tabla detalle viajes con retraso ── */
+.late-table-wrap { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.late-table-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.late-table-hdr h3 { font-family: 'DM Serif Display', serif; font-size: 0.95rem; color: var(--text); font-weight: normal; }
+.late-count { font-size: 0.66rem; color: var(--text3); font-family: 'DM Mono', monospace; }
+.late-table-scroll { max-height: 280px; overflow-y: auto; }
+.late-table-scroll table.rank-table { font-size: 0.74rem; }
+.late-table-scroll thead th { position: sticky; top: 0; background: var(--bg); }
+.badge-late   { color: var(--red);   font-weight: 700; font-family: 'DM Mono', monospace; }
+.badge-ontime { color: var(--green); font-weight: 700; font-family: 'DM Mono', monospace; }
+.badge-nodata { color: var(--text3); font-family: 'DM Mono', monospace; }
+
 /* ── Responsive ── */
 @media(max-width:700px){
   .main { padding: 16px; }
@@ -382,11 +394,15 @@ loadViajes();
   <div class="header-left">
     <div class="logo-mark">L</div>
     <div>
-      <div class="header-title">Nivel de Servicio</div>
-      <div class="header-sub">LIPU Saltillo · Tolerancia llegada: 5 min</div>
+      <div class="header-title" id="headerTitle">Nivel de Servicio</div>
+      <div class="header-sub" id="headerSub">LIPU Saltillo · Tolerancia llegada: 5 min</div>
     </div>
   </div>
   <div class="header-right">
+    <div class="view-toggle">
+      <button class="vtab active" id="mtabServicio" onclick="setMetric('servicio')">🏁 Nivel de Servicio</button>
+      <button class="vtab" id="mtabInicios" onclick="setMetric('inicios')">🚦 Nivel de Inicios</button>
+    </div>
     <div class="view-toggle">
       <button class="vtab active" id="vtabGlobal" onclick="setView('global')">🌐 Global</button>
       <button class="vtab" id="vtabStellantis" onclick="setView('stellantis')">🚗 Stellantis</button>
@@ -437,11 +453,11 @@ loadViajes();
       <canvas id="dialChart" width="140" height="140"></canvas>
       <div class="ns-dial-label">
         <div class="ns-dial-pct" id="dialPct">—</div>
-        <div class="ns-dial-sub">NS global</div>
+        <div class="ns-dial-sub" id="dialSubLabel">NS global</div>
       </div>
     </div>
     <div class="ns-hero-stats">
-      <div class="ns-hero-title">Nivel de Servicio <span id="heroRange">—</span></div>
+      <div class="ns-hero-title"><span id="heroTitleLabel">Nivel de Servicio</span> <span id="heroRange">—</span></div>
       <div class="kpi-row" id="heroKpis"></div>
     </div>
   </div>
@@ -456,7 +472,7 @@ loadViajes();
   <!-- Tendencia -->
   <div class="trend-wrap">
     <div class="trend-hdr">
-      <h2>Tendencia de Nivel de Servicio</h2>
+      <h2 id="trendTitle">Tendencia de Nivel de Servicio</h2>
       <div class="trend-tabs">
         <button class="ttab active" onclick="setTrendMode('global',this)">Global</button>
         <button class="ttab" onclick="setTrendMode('byGroup',this)">Por cliente</button>
@@ -470,7 +486,7 @@ loadViajes();
   <!-- Ranking tabla -->
   <div class="section-hdr" style="margin-top:32px">
     <h2>Ranking de Clientes</h2>
-    <span class="sh-sub">Ordenado por nivel de servicio</span>
+    <span class="sh-sub" id="rankSub">Ordenado por nivel de servicio</span>
   </div>
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden">
     <table class="rank-table">
@@ -478,7 +494,7 @@ loadViajes();
         <tr>
           <th>#</th>
           <th>Cliente</th>
-          <th>Nivel de Servicio</th>
+          <th id="rankColNS">Nivel de Servicio</th>
           <th>A tiempo</th>
           <th>Total</th>
           <th>Tarde</th>
@@ -501,6 +517,26 @@ loadViajes();
     <div class="modal-chart-box">
       <canvas id="modalChart"></canvas>
     </div>
+    <div class="late-table-wrap">
+      <div class="late-table-hdr">
+        <h3 id="lateTableTitle">Detalle de viajes con retraso</h3>
+        <span class="late-count" id="lateCount"></span>
+      </div>
+      <div class="late-table-scroll">
+        <table class="rank-table" id="lateTable">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Operador</th>
+              <th>Ruta</th>
+              <th id="lateTableHdrSecondary">Inició tarde</th>
+              <th id="lateTableHdrPrimary">Retraso llegada</th>
+            </tr>
+          </thead>
+          <tbody id="lateTableBody"></tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -509,7 +545,31 @@ loadViajes();
 let allData = [];
 let trendMode = 'global';
 let viewMode  = 'global';
+let metricMode = 'servicio'; // 'servicio' = llegada (end_*) | 'inicios' = salida (start_*)
 const STELLANTIS_GROUPS = ['CAMIONES', 'EXTENSION', 'MOTORES SUR', 'MOTORES NORTE', 'VAN'];
+
+// Devuelve los nombres de campo y etiquetas según el modo de métrica activo
+function metricFields(){
+  return metricMode === 'inicios'
+    ? { status:'start_status', delay:'start_delay', label:'Nivel de Inicios', shortLabel:'NI', tolLabel:'Tolerancia inicio: 5 min' }
+    : { status:'end_status',   delay:'end_delay',   label:'Nivel de Servicio', shortLabel:'NS', tolLabel:'Tolerancia llegada: 5 min' };
+}
+
+function setMetric(mode){
+  metricMode = mode;
+  document.getElementById('mtabServicio').classList.toggle('active', mode==='servicio');
+  document.getElementById('mtabInicios').classList.toggle('active', mode==='inicios');
+  const {label, shortLabel, tolLabel} = metricFields();
+  document.getElementById('headerTitle').textContent = label;
+  document.getElementById('headerSub').textContent = `LIPU Saltillo · ${tolLabel}`;
+  document.getElementById('dialSubLabel').textContent = `${shortLabel} global`;
+  document.getElementById('heroTitleLabel').textContent = label;
+  document.getElementById('trendTitle').textContent = `Tendencia de ${label}`;
+  document.getElementById('rankSub').textContent = `Ordenado por ${label.toLowerCase()}`;
+  document.getElementById('rankColNS').textContent = label;
+  document.title = `${label} — LIPU Saltillo`;
+  applyFilters();
+}
 
 function setView(mode){
   viewMode = mode;
@@ -558,14 +618,15 @@ function dateRangeLabel(dates){
   return s===e ? fmtDate(s) : `${fmtDate(s)} al ${fmtDate(e)}`;
 }
 
-// ── NS calculation ────────────────────────────────────────────────────────────
-// On time = end_status === 'done' AND end_delay <= 5
-// No reliable data = end_status !== 'done' → excluded from NS calc
+// ── NS/NI calculation ─────────────────────────────────────────────────────────
+// On time = <status> === 'done' AND <delay> <= 5   (campos según metricMode)
+// No reliable data = <status> !== 'done' → excluded from calc
 function calcNS(rows){
-  const reliable = rows.filter(r => r.end_status === 'done');
-  const onTime   = reliable.filter(r => r.end_delay !== null && r.end_delay <= 5);
-  const late     = reliable.filter(r => r.end_delay !== null && r.end_delay > 5);
-  const noData   = rows.filter(r => r.end_status !== 'done');
+  const {status:sf, delay:df} = metricFields();
+  const reliable = rows.filter(r => r[sf] === 'done');
+  const onTime   = reliable.filter(r => r[df] !== null && r[df] <= 5);
+  const late     = reliable.filter(r => r[df] !== null && r[df] > 5);
+  const noData   = rows.filter(r => r[sf] !== 'done');
   const ns = reliable.length ? Math.round(onTime.length / reliable.length * 1000)/10 : null;
   return { total: rows.length, reliable: reliable.length, onTime: onTime.length, late: late.length, noData: noData.length, ns };
 }
@@ -610,7 +671,7 @@ function getFiltered(){
   if(week)   data = data.filter(r=>getISOWeek(r.date)===week);
   if(month)  data = data.filter(r=>getMonthKey(r.date)===month);
   if(group && viewMode!=='stellantis') data = data.filter(r=>r.group===group);
-  if(status==='reliable') data = data.filter(r=>r.end_status==='done');
+  if(status==='reliable') data = data.filter(r=>r[metricFields().status]==='done');
   return data;
 }
 
@@ -754,6 +815,7 @@ function updateTrend(data){
   const dates = [...new Set(data.map(r=>r.date))].sort();
   if(trendChart){ trendChart.destroy(); trendChart=null; }
   const ctx = document.getElementById('trendChart').getContext('2d');
+  const {shortLabel} = metricFields();
 
   if(trendMode==='global'){
     const nsPerDay = dates.map(d=>{
@@ -765,7 +827,7 @@ function updateTrend(data){
       data:{
         labels: dates.map(fmtDate),
         datasets:[{
-          label:'NS Global',
+          label:`${shortLabel} Global`,
           data: nsPerDay,
           borderColor:'#3ddc84',
           backgroundColor:'rgba(61,220,132,0.1)',
@@ -780,7 +842,7 @@ function updateTrend(data){
           pointRadius:0, tension:0
         }]
       },
-      options: chartOptions('NS (%)')
+      options: chartOptions(`${shortLabel} (%)`)
     });
   } else {
     // By group — top 6 groups by volume
@@ -796,7 +858,7 @@ function updateTrend(data){
     trendChart = new Chart(ctx, {
       type:'line',
       data:{ labels:dates.map(fmtDate), datasets },
-      options: chartOptions('NS (%)')
+      options: chartOptions(`${shortLabel} (%)`)
     });
   }
 }
@@ -819,6 +881,60 @@ function chartOptions(yLabel){
   };
 }
 
+// ── Detalle de viajes con retraso ───────────────────────────────────────────────
+// Nombres candidatos por campo: si en Firestore el documento usa otro nombre,
+// ajusta estas listas (agrega el nombre real al inicio del arreglo).
+const OPERATOR_KEYS = ['operador','operator','chofer','driver','nombre_operador','operador_nombre'];
+const ROUTE_KEYS    = ['ruta','route','ruta_nombre','route_name','nombre_ruta'];
+
+function pickField(r, keys){
+  for(const k of keys){
+    if(r[k] !== undefined && r[k] !== null && r[k] !== '') return r[k];
+  }
+  return null;
+}
+
+function buildLateTable(data){
+  const {status:pf, delay:pd} = metricFields();
+  const secondary = metricMode === 'inicios'
+    ? { status:'end_status',   delay:'end_delay',   label:'Llegó tarde' }
+    : { status:'start_status', delay:'start_delay', label:'Inició tarde' };
+  const primaryColLabel = metricMode === 'inicios' ? 'Retraso inicio' : 'Retraso llegada';
+  const eventLabel = metricMode === 'inicios' ? 'con inicio tarde' : 'con llegada tarde';
+
+  document.getElementById('lateTableTitle').textContent = `Detalle de viajes ${eventLabel}`;
+  document.getElementById('lateTableHdrSecondary').textContent = secondary.label;
+  document.getElementById('lateTableHdrPrimary').textContent = primaryColLabel;
+
+  const late = data
+    .filter(r => r[pf]==='done' && r[pd]!==null && r[pd]>5)
+    .sort((a,b) => (b[pd]||0) - (a[pd]||0));
+
+  document.getElementById('lateCount').textContent = `${late.length} viaje(s)`;
+
+  document.getElementById('lateTableBody').innerHTML = late.length ? late.map(r=>{
+    const op     = pickField(r, OPERATOR_KEYS) || '—';
+    const ruta   = pickField(r, ROUTE_KEYS) || '—';
+
+    let secBadge = '<span class="badge-nodata">Sin dato</span>';
+    if (r[secondary.status] === 'done' && r[secondary.delay] !== null) {
+      const sd = r[secondary.delay];
+      const sign = sd >= 0 ? '+' : '';
+      secBadge = (sd > 5)
+        ? `<span class="badge-late">Sí (${sign}${sd} min)</span>`
+        : `<span class="badge-ontime">No (${sign}${sd} min)</span>`;
+    }
+
+    return `<tr>
+      <td>${fmtDate(r.date)}</td>
+      <td>${op}</td>
+      <td>${ruta}</td>
+      <td>${secBadge}</td>
+      <td><span class="badge-late">+${r[pd]} min</span></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:20px">Sin viajes ${eventLabel} en este periodo</td></tr>`;
+}
+
 // ── Modal ─────────────────────────────────────────────────────────────────────
 function openModal(groupName){
   const data = getFiltered().filter(r=>(r.group||'Sin grupo')===groupName);
@@ -831,7 +947,7 @@ function openModal(groupName){
     `${dateRangeLabel(dates)} · ${dates.length} día(s) · ${total} viajes`;
 
   document.getElementById('modalKpis').innerHTML = `
-    <div class="modal-kpi"><div class="mv" style="color:${color}">${ns!==null?ns+'%':'—'}</div><div class="ml">Nivel de Servicio</div></div>
+    <div class="modal-kpi"><div class="mv" style="color:${color}">${ns!==null?ns+'%':'—'}</div><div class="ml">${metricFields().label}</div></div>
     <div class="modal-kpi"><div class="mv" style="color:var(--green)">${onTime}</div><div class="ml">A tiempo</div></div>
     <div class="modal-kpi"><div class="mv" style="color:var(--red)">${late}</div><div class="ml">Con retraso</div></div>
     <div class="modal-kpi"><div class="mv">${total}</div><div class="ml">Total</div></div>
@@ -839,8 +955,10 @@ function openModal(groupName){
   `;
 
   document.getElementById('modalOverlay').style.display='flex';
+  buildLateTable(data);
 
   if(modalChart){ modalChart.destroy(); modalChart=null; }
+  const {status:sf, delay:df, shortLabel} = metricFields();
   const nsPerDay = dates.map(d=>{ const {ns}=calcNS(data.filter(r=>r.date===d)); return ns; });
   const ctx = document.getElementById('modalChart').getContext('2d');
   modalChart = new Chart(ctx,{
@@ -848,11 +966,11 @@ function openModal(groupName){
     data:{
       labels: dates.map(fmtDate),
       datasets:[
-        { label:'A tiempo', data:dates.map(d=>data.filter(r=>r.date===d&&r.end_status==='done'&&r.end_delay<=5).length),
+        { label:'A tiempo', data:dates.map(d=>data.filter(r=>r.date===d&&r[sf]==='done'&&r[df]<=5).length),
           backgroundColor:'rgba(61,220,132,0.7)', borderRadius:4, stack:'s' },
-        { label:'Con retraso', data:dates.map(d=>data.filter(r=>r.date===d&&r.end_status==='done'&&r.end_delay>5).length),
+        { label:'Con retraso', data:dates.map(d=>data.filter(r=>r.date===d&&r[sf]==='done'&&r[df]>5).length),
           backgroundColor:'rgba(224,85,85,0.7)', borderRadius:4, stack:'s' },
-        { label:'NS (%)', data:nsPerDay, type:'line',
+        { label:`${shortLabel} (%)`, data:nsPerDay, type:'line',
           borderColor:'#ffd166', backgroundColor:'transparent',
           pointBackgroundColor: nsPerDay.map(v=>v===null?'transparent':v>=95?'#3ddc84':v>=85?'#f5a623':'#e05555'),
           pointRadius:5, tension:0.3, yAxisID:'y2', spanGaps:false }
@@ -870,7 +988,7 @@ function openModal(groupName){
         y:{ticks:{color:'#8abfa0',font:{size:10}},grid:{color:'rgba(61,220,132,0.06)'},stacked:true,
            title:{display:true,text:'Viajes',color:'#4a7a5a',font:{size:10}}},
         y2:{position:'right',min:0,max:100,ticks:{color:'#ffd166',font:{size:10},callback:v=>v+'%'},
-            grid:{display:false},title:{display:true,text:'NS %',color:'#ffd166',font:{size:10}}}
+            grid:{display:false},title:{display:true,text:`${shortLabel} %`,color:'#ffd166',font:{size:10}}}
       }
     }
   });
