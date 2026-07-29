@@ -347,7 +347,7 @@ body {
 <!-- Firebase module -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, getDocs }
+import { getFirestore, collection, getDocs, query, where }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -367,10 +367,24 @@ function setFB(msg, color='#3ddc84'){
   if(el){ el.textContent = msg; el.style.color = color; }
 }
 
-async function loadViajes(){
+// ── Rango de fechas: por defecto solo el mes en curso ─────────────────────────
+function getCurrentMonthRange(){
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const pad = n => String(n).padStart(2,'0');
+  const start = `${y}-${pad(m+1)}-01`;
+  const lastDay = new Date(y, m+1, 0).getDate();
+  const end = `${y}-${pad(m+1)}-${pad(lastDay)}`;
+  return {start, end};
+}
+
+async function loadViajes(range){
   setFB('☁️ Cargando viajes…', '#f5a623');
   try {
-    const snap = await getDocs(collection(db, 'viajes'));
+    let q = collection(db, 'viajes');
+    if(range) q = query(collection(db,'viajes'), where('date','>=',range.start), where('date','<=',range.end));
+    const snap = await getDocs(q);
     const rows = [];
     snap.forEach(d => rows.push(d.data()));
     if(rows.length){
@@ -378,7 +392,7 @@ async function loadViajes(){
       if(window.__nsSetData) window.__nsSetData(rows);
       else window.__nsPendingData = rows;
     } else {
-      setFB('⚠️ Sin datos en Firestore', '#f5a623');
+      setFB(range ? '⚠️ Sin viajes en el rango' : '⚠️ Sin datos en Firestore', '#f5a623');
     }
   } catch(e){
     setFB('⚠️ ' + e.message, '#e05555');
@@ -386,7 +400,12 @@ async function loadViajes(){
   }
 }
 
-loadViajes();
+// Carga combinada por rango, usada por el selector de calendario
+window.__nsLoadRange = async function(range){
+  await loadViajes(range);
+};
+
+loadViajes(getCurrentMonthRange());
 </script>
 
 <!-- Header -->
@@ -438,10 +457,20 @@ loadViajes();
       <option value="reliable">Solo confiables (done)</option>
     </select>
   </div>
+  <div class="filter-group">
+    <label>Ver más historial</label>
+    <div style="display:flex;gap:4px;align-items:center">
+      <input type="date" id="rangeFrom" style="min-width:0">
+      <span style="color:var(--text3);font-size:0.7rem">a</span>
+      <input type="date" id="rangeTo" style="min-width:0">
+      <button class="btn-reset" style="margin-top:0;white-space:nowrap" id="btnLoadRange" onclick="loadDateRangeNS()">Cargar</button>
+    </div>
+  </div>
   <button class="btn-reset" onclick="resetFilters()">↺ Limpiar filtros</button>
 </div>
 <div class="filter-info-bar">
   <span id="filterInfo">Cargando datos…</span>
+  <span id="rangeLoadStatus"></span>
 </div>
 
 <!-- Main -->
@@ -588,7 +617,9 @@ const MONTH_NAMES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
 
 // ── Firebase bridge ───────────────────────────────────────────────────────────
 window.__nsSetData = function(rows) {
-  allData = rows;
+  const existingIds = new Set(allData.map(r=>r.id));
+  const fresh = rows.filter(r=>!existingIds.has(r.id));
+  allData = allData.concat(fresh);
   populateFilters();
   applyFilters();
 };
@@ -600,6 +631,36 @@ window.__nsSetData = function(rows) {
     applyFilters();
   }
 })();
+
+async function loadDateRangeNS(){
+  const from = document.getElementById('rangeFrom').value;
+  const to = document.getElementById('rangeTo').value;
+  const status = document.getElementById('rangeLoadStatus');
+  const btn = document.getElementById('btnLoadRange');
+  if(!from || !to){
+    status.textContent = '⚠️ Selecciona ambas fechas';
+    status.style.color = 'var(--red)';
+    return;
+  }
+  if(from > to){
+    status.textContent = '⚠️ La fecha inicial debe ser antes de la final';
+    status.style.color = 'var(--red)';
+    return;
+  }
+  status.textContent = '⏳ Cargando…';
+  status.style.color = 'var(--amber)';
+  btn.disabled = true;
+  try{
+    if(window.__nsLoadRange) await window.__nsLoadRange({start: from, end: to});
+    status.textContent = `✅ Cargado ${from} a ${to}`;
+    status.style.color = 'var(--green)';
+  }catch(e){
+    status.textContent = '⚠️ '+e.message;
+    status.style.color = 'var(--red)';
+  }finally{
+    btn.disabled = false;
+  }
+}
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 function getISOWeek(dateStr){
